@@ -58,6 +58,48 @@ jobs:
           if [ -n "${{ steps.stable.outputs.tag }}" ]; then c+=('"stable"'); fi
           echo "channels=[$(IFS=,; echo "${c[*]}")]" >> "$GITHUB_OUTPUT"
 
+  # Temporary: what the plugin repositories answer the runners (Gradle hides it).
+  probe:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [17, 21]
+        n: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: Source/Android/gradle
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Probe
+        run: |
+          set +e
+          p=com/android/application/com.android.application.gradle.plugin/9.2.1/com.android.application.gradle.plugin-9.2.1.pom
+          ua="Gradle/9.6.1 (Linux;$(uname -r);amd64) (Eclipse Adoptium;21.0.13;21.0.13+2)"
+          env | grep -iE 'proxy|gradle|java_tool|_java_opt|maven' | sed 's/=.*token.*/=<hidden>/I'
+          ls -la ~/.gradle ~/.gradle/init.d ~/.m2 2>&1; cat ~/.gradle/gradle.properties 2>/dev/null
+          getent ahosts plugins.gradle.org repo.maven.apache.org dl.google.com | awk '{print $1}' | sort -u
+          for u in https://plugins.gradle.org/m2/$p https://repo.maven.apache.org/maven2/$p https://dl.google.com/dl/android/maven2/$p; do
+            for a in curl "$ua"; do
+              echo "== $u ($a)"
+              curl -sS -A "$a" -D - -o /dev/null --max-time 30 "$u" | grep -iE '^(HTTP|location|cf-|server|retry-after)'
+            done
+          done
+          d=$RUNNER_TEMP/probe; mkdir -p $d; cp -r Source/Android/gradle Source/Android/gradlew $d/; cd $d
+          echo 'pluginManagement { repositories { gradlePluginPortal(); google(); mavenCentral() } }' > settings.gradle.kts
+          cat > build.gradle.kts <<'EOF'
+          repositories { gradlePluginPortal(); google(); mavenCentral() }
+          val probe = configurations.create("probe") { isTransitive = false }
+          dependencies.add("probe", "com.android.application:com.android.application.gradle.plugin:9.2.1")
+          println("PROBE resolved " + probe.resolve().map { it.name })
+          EOF
+          ./gradlew --no-daemon --stacktrace help 2>&1 | grep -vE '^\s+at |^\s*$' | head -60
+          echo 'plugins { id("com.android.application") version "9.2.1" apply false }' > build.gradle.kts
+          ./gradlew --no-daemon --debug help 2>&1 | grep -iE 'Performing HTTP|<< HTTP/|status code|Could not|Exception:|refused|timed out|handshake|UnknownHost|BUILD' | grep -vE '^\s+at ' | cut -c1-300 | head -60
+
   build:
     needs: plan
     if: needs.plan.outputs.channels != '[]'
