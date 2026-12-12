@@ -65,7 +65,7 @@ jobs:
       fail-fast: false
       matrix:
         java: [17, 21]
-        n: [1, 2, 3, 4]
+        n: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,7 +98,7 @@ jobs:
           EOF
           ./gradlew --no-daemon --stacktrace help 2>&1 | grep -vE '^\s+at |^\s*$' | head -60
           echo 'plugins { id("com.android.application") version "9.2.1" apply false }' > build.gradle.kts
-          ./gradlew --no-daemon --debug help 2>&1 | grep -iE 'Performing HTTP|<< HTTP/|status code|Could not|Exception:|refused|timed out|handshake|UnknownHost|BUILD' | grep -vE '^\s+at ' | cut -c1-300 | head -60
+          ./gradlew --no-daemon --debug help 2>&1 | grep -E 'HttpClientHelper|<< HTTP/|status code|Could not|Exception: |Caused by|refused|timed out|andshake|UnknownHost|BUILD (SUCC|FAIL)' | grep -vE '^\s+at ' | cut -c1-300 | head -60
 
   build:
     needs: plan
